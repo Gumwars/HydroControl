@@ -356,9 +356,11 @@ the BIOS applies it at POST:
 | dGPU only | `0x02` | `0x02` |
 | Dynamic | `0x04` | `0x04` |
 
-There is no ACPI method and no runtime switch — a reboot is required however you
-set it, including from Windows, where Control Center writes these same variables
-and asks you to restart. See [DESIGN.md](DESIGN.md) §7.7 for how this was
+The mode is applied at POST, so a reboot is required however you set it,
+including from Windows, where Control Center writes these same variables and
+asks you to restart. The firmware does carry NVIDIA's display-switching table,
+which a Windows tool can use for Advanced Optimus, but NVIDIA's Linux driver has
+no live switching, so on Linux the reboot is the only way. See [DESIGN.md](DESIGN.md) §7.7 for how this was
 established (read-only, by diffing every EFI variable across the three modes).
 
 **This is a firmware setting, and that makes it different.** Everything else this

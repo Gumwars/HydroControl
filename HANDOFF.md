@@ -616,6 +616,16 @@ is no runtime switch and this is not Advanced Optimus. Windows writes the same
 variables and reboots — that is what Control Center's `GPUmodeSetWarning` is.
 **Any implementation still needs a reboot.**
 
+**Corrected 2026-12-03: that searched only the DSDT.** SSDT13 is NVIDIA's
+`NvDDSN20` display-switching table, with `MXDM` (get `DPMF`; set via `SDMF` and
+SMI `0xB8`) and `DPMF` in system memory (DSDT region `TPNV`). MechControl-RE uses
+it for Advanced Optimus under Windows: in hybrid mode the BIOS leaves `DPMF` at
+3, and NVIDIA's driver switches live when it reads 4. **On Linux it changes
+nothing yet** — NVIDIA's Linux driver has no dynamic display switching, so the
+EFI-variable mode and its reboot remain the way here. The full note is in
+DESIGN.md §7.7. Do not call `MXDM`'s set path casually: untested, an SMI, and a
+panel changing GPU under a running compositor.
+
 **envycontrol was never the tool** — it configures which GPU the stack renders
 on, not hardware routing. Its failure was never evidence about this machine.
 

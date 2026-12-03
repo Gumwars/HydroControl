@@ -1037,8 +1037,9 @@ which is another argument for keeping EC access daemon-side.
    the init frame `FE 1E 01 00 B8 FF 00 EF`, where `00 B8 FF` reads like an RGB triple
    and `0x1E` is documented here as "purpose unknown".
 
-7. **Answered: the GPU mode is one byte in two EFI variables, and there is no
-   ACPI mux at all.** Established read-only by capturing every EFI variable in
+7. **Answered: the GPU mode is one byte in two EFI variables.** (This first
+   said "and there is no ACPI mux at all"; there is one, in SSDT13. See the
+   correction below.) Established read-only by capturing every EFI variable in
    each of the three BIOS modes and diffing (`efivar_capture.py`; captures
    committed as `mux-{hybrid,dgpu,igpu}.json`):
 
@@ -1058,6 +1059,31 @@ which is another argument for keeping EC access daemon-side.
    firmware state inconsistent. `UniWillVariable` carries `PROJECT_ID` `0x19` at
    offset `0x0A`, confirming it is the Uniwill chassis config block.
 
+   **CORRECTED 2026-12-03: there is an ACPI mux, in an SSDT.** The search
+   below covered only the DSDT. SSDT13 in the April dump
+   (`hydroc-driver/Misc/ssdt13.dsl`) is NVIDIA's display-switching table,
+   OEM ID `NvDDS`, table ID `NvDDSN20`. It has `MXDM`, the mux display-mode
+   method: `MXDM(0)` returns `DPMF`, and `MXDM(1..4)` stores the mode in `SDMF`
+   and raises SMI `0xB8` for the BIOS to switch. `DPMF` is an 8-bit field in the
+   DSDT's `TPNV` region, which is in system memory. This is the mechanism
+   MechControl-RE (github.com/Liddo-kun/MechControl-RE, `src/optimus.h`) uses
+   to turn on **Advanced Optimus** under Windows. In hybrid mode the BIOS loads
+   the table but leaves `DPMF` at 3, so NVIDIA's driver offers no live switch;
+   with `DPMF` at 4 when the driver starts, it does. The byte resets at every
+   boot, so they write 4 at each start, after checking that the GPU's PCI ID sits
+   in the two bytes before it.
+
+   **What that changes here: nothing on Linux, so far.** Advanced Optimus is
+   NVIDIA's Windows driver acting on `DPMF`; the Linux driver does not implement
+   dynamic display switching, so writing 4 there gives it nothing to act on.
+   The BIOS menu's mode is still the one byte in two EFI variables above, and
+   still needs a reboot. `MXDM`'s set path would ask the BIOS to move the panel
+   between GPUs at runtime, but it is untested, it raises an SMI, and Linux
+   compositors do not expect the panel to change GPU under them. Reading
+   `MXDM(0)` is harmless, but the table is probably only loaded in hybrid mode.
+
+   The original finding, kept for the record of what was searched:
+
    **There is no runtime path.** No `MXDS`/`MXMX`/`GMUX`/`NVOP` method anywhere
    in the DSDT, and **zero** NVIDIA `_DSM` GUIDs (`NBCI`, Optimus), so this is
    not Advanced Optimus either. `\_SB.AMW0.OEMG`'s only spare GPU slot
@@ -1065,7 +1091,8 @@ which is another argument for keeping EC access daemon-side.
    must be writing these same variables and prompting a restart — which is
    exactly what its `GPUmodeSetWarning` string is for. The BIOS applies the byte
    at POST, so **a reboot is required in any implementation**; nothing here
-   enables dynamic switching.
+   enables dynamic switching. *(Superseded in part: true of the DSDT and of the
+   EFI-variable mode, wrong about there being no ACPI mux. See above.)*
 
    **This retires "the highest-stakes write in the project".** There is no MUX
    write to get wrong. What remains is an EFI variable write, whose risk profile

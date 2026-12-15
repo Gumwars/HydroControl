@@ -5,13 +5,21 @@
 # Installs: the patched uniwill-laptop kernel module, boot-time module loading,
 # and the systemd units that re-apply EC settings after every power cycle.
 #
-#   ./install.sh            full install
+#   ./install.sh            full install, and every update after it
 #   ./install.sh --check    verify prerequisites, change nothing
 #   ./install.sh --module   rebuild + reinstall the kernel module only
 #                           (with DKMS this is rarely needed — it rebuilds itself)
+#
+# Root never runs this checkout. A full install copies it to $APP, owned by
+# root and writable by nobody else, and points every unit and the launcher
+# there: whatever can write to a checkout in your home could otherwise change
+# what root runs at the next restart. Re-run it after every `git pull` -- that
+# one command is the update.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Must match hydroc.deploy.INSTALL_ROOT (a test holds them together).
+APP=/opt/hydrocontrol
 KERNEL="$(uname -r)"
 MODE="${1:-full}"
 
@@ -126,7 +134,30 @@ fi
 
 [[ $EUID -eq 0 ]] || die "run with sudo (it installs a kernel module and systemd units)"
 
+# ── 2b. Deploy the root-owned copy ───────────────────────────────────────────
+# Everything below this runs from $APP, not from here. --module leaves it
+# alone: it is also what Repair runs, from $APP itself, to rebuild the driver.
+if [[ "$MODE" != "--module" ]]; then
+  if [[ "$(realpath "$DIR")" == "$(realpath -m "$APP")" ]]; then
+    step "Running from the deployed copy in $APP"
+    c_warn "nothing to copy; to update, run the installer from your checkout"
+  else
+    step "Deploying to $APP"
+    # Tracked files only, root-owned, no symlinks -- see hydroc/deploy.py.
+    if ! deploy_out="$(PYTHONPATH="$DIR" python3 -m hydroc.deploy "$DIR" "$APP" 2>&1)"; then
+      printf '%s\n' "$deploy_out" | tail -15
+      die "could not deploy to $APP -- output above"
+    fi
+    while IFS= read -r _l; do
+      [[ "$_l" == skipped* ]] && c_warn "$_l" || c_ok "$_l"
+    done <<< "$deploy_out"
+  fi
+  DIR="$APP"
+fi
+
 # ── 3. Kernel module ─────────────────────────────────────────────────────────
+# From here on $DIR is $APP on a full install, and the checkout only for
+# --module.
 # DKMS is strongly preferred: without it the module must be rebuilt by hand
 # after every kernel update, and the failure is silent — it presents as
 # "hwmon is down", not "your module was rejected on vermagic".
@@ -246,18 +277,33 @@ UNITS=(hydroc-apply hydroc-resume hydroc-server)
 (( HAVE_BLEAK )) && UNITS+=(hydroc-lpp)
 (( HAVE_BLEAK )) || c_warn "hydroc-lpp.service skipped -- bleak not importable by root"
 for u in "${UNITS[@]}"; do
-  sed "s|@INSTALL_DIR@|$DIR|g" "$DIR/hydroc/systemd/$u.service" > "/etc/systemd/system/$u.service"
+  sed "s|@INSTALL_DIR@|$APP|g" "$APP/hydroc/systemd/$u.service" > "/etc/systemd/system/$u.service"
   c_ok "$u.service"
 done
 systemctl daemon-reload
 systemctl enable hydroc-apply.service  >/dev/null 2>&1 || true
 systemctl enable hydroc-resume.service >/dev/null 2>&1 || true
 c_ok "enabled — EC settings will be re-applied at boot and after resume"
+# A running daemon still has the previous copy's modules loaded. Restart what
+# is running so the update takes effect; start nothing that was stopped.
+systemctl try-restart hydroc-server.service hydroc-lpp.service >/dev/null 2>&1 || true
 
 # hydroc-server is installed but NOT enabled: the daemon has no job when nobody
 # is looking at the UI. The unit exists so the desktop app can start it through
 # pkexec with journal logging and a clean shutdown.
 c_warn "hydroc-server installed but NOT enabled (the desktop app starts it on demand)"
+
+# Before the installer did this itself, the way to get the same result was a
+# drop-in per unit repointing it at $APP. Those agree with the units above and
+# are kept; one that points anywhere else would override them, so say so.
+for f in /etc/systemd/system/hydroc-*.service.d/*.conf; do
+  [[ -e "$f" ]] || continue
+  if grep -E '^(WorkingDirectory=|Environment=.*PYTHONPATH=)' "$f" | grep -qv "$APP"; then
+    c_warn "$f points its unit away from $APP -- remove it or fix it"
+  else
+    c_ok "drop-in $f kept (consistent with $APP)"
+  fi
+done
 
 # ── 4b. desktop application ──────────────────────────────────────────────────
 step "Installing the desktop application"
@@ -265,11 +311,13 @@ if python3 -c 'import gi; gi.require_version("Gtk","4.0"); gi.require_version("W
   cat > /usr/local/bin/hydrocontrol <<LAUNCHER
 #!/bin/sh
 # HydroControl desktop app. The UI is served by the daemon; this is the window.
-export PYTHONPATH="$DIR\${PYTHONPATH:+:\$PYTHONPATH}"
+# It runs as you, from the deployed copy, so the window and the daemon it
+# starts are the same build.
+export PYTHONPATH="$APP\${PYTHONPATH:+:\$PYTHONPATH}"
 exec python3 -m hydroc.desktop "\$@"
 LAUNCHER
   chmod 0755 /usr/local/bin/hydrocontrol
-  install -Dm0644 "$DIR/hydroc/desktop_files/hydrocontrol.desktop" \
+  install -Dm0644 "$APP/hydroc/desktop_files/hydrocontrol.desktop" \
     /usr/share/applications/hydrocontrol.desktop
   command -v update-desktop-database >/dev/null && \
     update-desktop-database /usr/share/applications 2>/dev/null || true
@@ -291,7 +339,7 @@ fi
 # session. Installed for every user; nothing starts it until the compositor's
 # autostart does.
 mkdir -p /etc/systemd/user
-sed "s|@INSTALL_DIR@|$DIR|g" "$DIR/hydroc/systemd/hydroc-display.service" \
+sed "s|@INSTALL_DIR@|$APP|g" "$APP/hydroc/systemd/hydroc-display.service" \
   > /etc/systemd/user/hydroc-display.service
 c_ok "hydroc-display user unit installed (display colour modes, Hyprland)"
 c_warn "  start it from your Hyprland autostart:  systemctl --user start hydroc-display"
@@ -300,7 +348,7 @@ c_warn "  start it from your Hyprland autostart:  systemctl --user start hydroc-
 # doctor is the real verdict: it checks the things this script cannot, like
 # whether the module actually bound and whether both RGB devices answer.
 step "Verifying"
-cd "$DIR"
+cd "$APP"
 DOCTOR_OK=0
 python3 -m hydroc.cli doctor || DOCTOR_OK=1
 
@@ -308,10 +356,10 @@ cat <<EOF
 
 $(printf '\033[1mNext:\033[0m')
 
-  cd $DIR
-  sudo python3 -m hydroc.server
+  hydrocontrol                        # the desktop app, or:
+  sudo systemctl start hydroc-server  # and open  http://127.0.0.1:8781
 
-then open  http://127.0.0.1:8781
+To update later:  git pull && sudo ./install.sh  (from your checkout)
 
 EOF
 

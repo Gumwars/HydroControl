@@ -5,10 +5,11 @@ limits on every power cycle. These units re-apply them.
 
 ## Install
 
-    sudo cp hydroc-apply.service hydroc-resume.service /etc/systemd/system/
-    sudo systemctl daemon-reload
-    sudo systemctl enable --now hydroc-apply.service
-    sudo systemctl enable hydroc-resume.service
+`sudo ./install.sh` from the top of the checkout. These files are templates:
+the installer copies the tree to `/opt/hydrocontrol`, root-owned, and writes
+the units with `@INSTALL_DIR@` replaced by that path. Copying them by hand
+leaves the placeholder in, and pointing them at a checkout in your home lets
+anything that can write there change what root runs.
 
 ## Profile
 
@@ -26,8 +27,8 @@ and verifies every EC write by reading it back.
 
 ## Notes
 
-- `PYTHONPATH` points at the working tree. Change it if you install the package
-  properly.
+- `WorkingDirectory` and `PYTHONPATH` point at `/opt/hydrocontrol`, never at
+  the checkout. Re-run `sudo ./install.sh` after pulling to update that copy.
 - `apply` is idempotent; running it repeatedly is safe.
 - The resume unit is insurance. Suspend usually keeps the EC powered, but the
   uniwill driver restores several registers on resume, which suggests some

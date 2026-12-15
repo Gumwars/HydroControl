@@ -44,9 +44,9 @@ Balanced's default is 5. Nothing below has tested that yet.
 - **Deploy first.** The probe and the daemon now share a cross-process lock on
   the EC (`/run/hydroc/ec.lock`), because `/proc/acpi/call` is one global
   request/response file and two unlocked users read each other's answers. A
-  daemon from before this change does not take the lock. Copy the repo to
-  `/opt/hydrocontrol` and restart `hydroc-server` before using the probe, or
-  stop the daemon for the run.
+  daemon from before this change does not take the lock. Run
+  `sudo ./install.sh` (it deploys to `/opt/hydrocontrol` and restarts a running
+  `hydroc-server`) before using the probe, or stop the daemon for the run.
 - **One write per change.** The probe's `set-ec` and `set-msr` each write once
   and then only read. Never hold a value with a loop (DESIGN.md 4.1b).
 - **Keep the profile out of it while measuring survival.** `hydroc-apply` runs

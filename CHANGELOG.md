@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Security: root no longer runs the checkout
+
+The last item from the 2026-11-18 review. A default install ran the root
+daemon, the boot and resume units and the LPP sidecar straight from the
+checkout, through `WorkingDirectory` and `PYTHONPATH`, so anything that could
+write to the checkout could change what root ran at the next restart.
+
+`sudo ./install.sh` now copies the files git tracks to `/opt/hydrocontrol`,
+owned by root and writable by nobody else, and writes every unit and the
+`hydrocontrol` launcher to run from there. Untracked files and symlinks are
+never copied (a probe dump or a link into your home has no place in a tree
+root runs), and the copy records the commit it came from, since `/opt` has no
+git to ask. It is built beside the old one and swapped in whole.
+
+**Updating is one command:** `git pull && sudo ./install.sh`. It replaces the
+copy and restarts the daemon if it was running. The by-hand `rsync` from the
+v0.9.9 note is no longer needed. Its `90-hardening.conf` drop-ins point at the
+same place the units now do, so they keep working and can be left or removed;
+the installer warns about any drop-in that points elsewhere.
+
 ## [0.9.11] — 2026-11-26
 
 ### CPU temperature limit

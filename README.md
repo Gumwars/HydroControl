@@ -80,6 +80,29 @@ no DMI entry for this laptop, so the driver never binds), sets it to load at
 boot, and installs two systemd units that re-apply EC settings after every power
 cycle and resume.
 
+**Root never runs your checkout.** The installer copies the files git tracks to
+`/opt/hydrocontrol`, owned by root and writable by nobody else, and every root
+service and the `hydrocontrol` launcher run from there. A checkout in your home
+can be changed by anything running as you; if root ran it, that would be a way
+from your account to root at the next restart. Untracked files (probe dumps,
+firmware, symlinks) are never copied.
+
+### Updating
+
+```bash
+git pull && sudo ./install.sh
+```
+
+That one command is the whole update: it replaces `/opt/hydrocontrol` with the
+new tree, rewrites the units, rebuilds the module and restarts the daemon if it
+was running. Editing the checkout changes nothing until you run it again, and
+a new file needs a `git add` before it is deployed.
+
+If you followed the v0.9.9 note and added
+`/etc/systemd/system/hydroc-*.service.d/90-hardening.conf` drop-ins pointing the
+units at `/opt/hydrocontrol`, they agree with what the installer now writes and
+can stay or go; the installer says so if one points anywhere else.
+
 Then launch **HydroControl** from your application menu, or:
 
 ```bash
@@ -89,10 +112,10 @@ hydrocontrol
 The desktop app is a window around the same UI. It starts the privileged daemon
 for you through a normal authentication dialog, so there is no terminal to keep
 open. If GTK4 / WebKitGTK are not installed the installer skips it and you can
-still run the daemon directly and use a browser:
+still run the daemon and use a browser:
 
 ```bash
-sudo python3 -m hydroc.server
+sudo systemctl start hydroc-server
 ```
 
 and open **http://127.0.0.1:8781**.

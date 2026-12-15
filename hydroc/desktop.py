@@ -29,7 +29,7 @@ import socket
 import subprocess
 import sys
 
-from . import trust
+from . import deploy, trust
 
 # -- WebKit on an NVIDIA-only machine ------------------------------------
 #
@@ -297,10 +297,10 @@ def app_url() -> str:
     return f"{URL}#{'&'.join(frag)}" if frag else URL
 
 
-# Where a root-owned copy is deployed. The launcher runs this window from the
-# checkout, which is fine for the window -- it runs as you -- and not for what
-# pkexec runs as root.
-INSTALL_ROOT = "/opt/hydrocontrol"
+# Where install.sh deploys the root-owned copy (hydroc/deploy.py). The
+# launcher runs this window from there too; a window started from a checkout
+# runs as you, which is fine for the window and not for what pkexec runs.
+INSTALL_ROOT = deploy.INSTALL_ROOT
 
 
 def privileged_root(here: str | None = None) -> tuple[str | None, str]:
@@ -320,7 +320,7 @@ def privileged_root(here: str | None = None) -> tuple[str | None, str]:
             return root, ""
     return None, (f"Refusing to ask for root: {here} can be changed without root, "
                   f"and no root-owned copy was found at {INSTALL_ROOT}. Run "
-                  f"'sudo ./install.sh --module' from a terminal instead.")
+                  f"'sudo ./install.sh' from your checkout to deploy one.")
 
 
 def repair_now() -> tuple[bool, str]:

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.9.12] — 2026-12-15
 
 ### Security: root no longer runs the checkout
 
@@ -21,6 +21,37 @@ copy and restarts the daemon if it was running. The by-hand `rsync` from the
 v0.9.9 note is no longer needed. Its `90-hardening.conf` drop-ins point at the
 same place the units now do, so they keep working and can be left or removed;
 the installer warns about any drop-in that points elsewhere.
+
+### The DMS flyout, rebuilt to match the shell
+
+The flyout now follows the layout of DMS's own popouts, so it reads as part of
+the shell rather than a page on top of it:
+
+- a hero card with the CPU temperature on a ring that turns amber above 78 °C
+  and red above 88 °C, the mode and PL1, and the power trace under it;
+- grouped tiles for the GPU, package power and CPU fan;
+- section titles in the shell's accent colour, and segmented controls that fill
+  the width, with icons and no check marks;
+- the machine's own modes folded under your presets.
+
+**It gained the CPU temperature limit:** a switch, "Throttle at __ °C" and Set,
+with the limit in force in its header. As in the app, nothing is written until
+Set or Enter.
+
+**It no longer runs off the bottom of the screen.** DMS sizes a popout to its
+contents with no limit, and with the new card the flyout grew taller than the
+laptop screen. Its body now scrolls inside the room the screen leaves.
+
+### Corrections
+
+**"There is no ACPI mux" was wrong.** The GPU-mode research searched only the
+DSDT. The firmware also carries NVIDIA's display-switching table in an SSDT
+(`NvDDSN20`, with `MXDM` and the mode byte `DPMF`), which a Windows tool,
+MechControl-RE, uses to enable Advanced Optimus. On Linux nothing changes:
+NVIDIA's Linux driver has no live display switching, so the GPU mode still
+needs a reboot. DESIGN.md §7.7, HANDOFF.md and the README are corrected.
+
+849 tests.
 
 ## [0.9.11] — 2026-11-26
 
